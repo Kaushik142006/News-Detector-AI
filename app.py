@@ -6,15 +6,12 @@ from nltk.corpus import stopwords
 from nltk.stem import PorterStemmer
 from bs4 import BeautifulSoup
 
-# Setup for NLTK (downloads only once)
-nltk.download('stopwords')
+nltk.download('stopwords', quiet=True)
 ps = PorterStemmer()
-stop_words = stopwords.words("english")
+stop_words = set(stopwords.words("english"))
 
-# --- PAGE CONFIG ---
-st.set_page_config(page_title="Fake News Classifier", page_icon="⚖️", layout="centered")
+st.set_page_config(page_title="Context-Aware Misinformation Identification", page_icon="⚖️", layout="centered")
 
-# --- STYLING (The "Good UI" Part) ---
 st.markdown("""
     <style>
     .stTextArea textarea { font-size: 1.1rem !important; }
@@ -23,18 +20,18 @@ st.markdown("""
     </style>
     """, unsafe_allow_html=True)
 
-# --- LOAD ASSETS ---
 @st.cache_resource
 def load_files():
     with open("model_files/fake_news_model.pkl", "rb") as f:
         model = pickle.load(f)
     with open("model_files/pipeline.pkl", "rb") as f:
         pipeline = pickle.load(f)
-    return model, pipeline
+    with open("model_files/metadata.pkl", "rb") as f:
+        metadata = pickle.load(f)
+    return model, pipeline, metadata
 
-# --- PREPROCESSING FUNCTION ---
 def preprocess_text(text):
-    text = text.lower()
+    text = str(text).lower()
     text = re.sub(r'(http|https|ftp|ssh)://\S+', '', text)
     text = BeautifulSoup(text, 'lxml').get_text()
     text = re.sub('[^a-zA-Z]', ' ', text)
@@ -42,28 +39,31 @@ def preprocess_text(text):
     text = [ps.stem(word) for word in text if word not in stop_words]
     return ' '.join(text)
 
-# --- APP LAYOUT ---
-st.title("⚖️ News Verifier AI")
-st.write("Paste the news content below to check if it's likely **Real** or **Fake**.")
+try:
+    model, pro, metadata = load_files()
+except FileNotFoundError:
+    st.error("Model files not found. Please run model.py first.")
+    st.stop()
 
-# User Input Box
-user_input = st.text_area("News Content", height=200, placeholder="Paste your article here...")
+st.title("Context-Aware Misinformation Identification Using NLP and Machine Learning")
+st.write("Provide the news details below to verify its authenticity.")
+
+news_source = st.selectbox("Select News Source", [""] + metadata.get('sources', []))
+author_name = st.selectbox("Select Author Name", [""] + metadata.get('authors', []))
+news_category = st.selectbox("Select Category", [""] + metadata.get('categories', []))
+news_content = st.text_area("News Content", height=200, placeholder="Paste the main article text here...")
 
 if st.button("Classify News"):
-    if not user_input.strip():
-        st.warning("⚠️ Please enter some text to classify.")
+    if not news_content.strip():
+        st.warning("⚠️ Please enter the news content to classify.")
     else:
         try:
-            # Load models
-            model, pro = load_files()
-            
-            # Preprocess
-            cleaned = preprocess_text(user_input)
+            combined_input = f"{news_source} {author_name} {news_category} {news_content}"
+            cleaned = preprocess_text(combined_input)
             
             if cleaned.strip() == "":
                 st.error("❌ The input provided is meaningless or too short.")
             else:
-                # Transform & Predict
                 user_t = pro.transform([cleaned])
                 
                 if user_t.sum() == 0:
@@ -71,7 +71,6 @@ if st.button("Classify News"):
                 else:
                     prediction = model.predict(user_t)
                     
-                    # Modern Result Display
                     st.subheader("Analysis Result:")
                     if prediction[0] == 0:
                         st.error("🚨 FAKE NEWS DETECTED")
